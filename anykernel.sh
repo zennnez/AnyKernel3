@@ -122,15 +122,6 @@ if [ "$is_kpm" = "1" ]; then
         ln -sf /linker64 /system/bin/linker64 2>/dev/null
     fi
 
-    kptool=""
-    for cand in "$BIN/kptools" "$BIN/patch_android" "$BIN/kptools-android" "$AKHOME/tools/kptools" "$AKHOME/tools/patch_android" "$AKHOME/tools/kptools-android"; do
-        if [ -f "$cand" ]; then
-            chmod 755 "$cand" 2>/dev/null
-            kptool="$cand"
-            break
-        fi
-    done
-
     kpimg=""
     for cand in "$BIN/kpimg" "$AKHOME/tools/kpimg" "$AKHOME/kpimg"; do
         if [ -f "$cand" ]; then
@@ -142,20 +133,32 @@ if [ "$is_kpm" = "1" ]; then
     target_img="$AKHOME/Image"
     [ ! -f "$target_img" ] && [ -f "Image" ] && target_img="Image"
 
-    if [ -n "$kptool" ] && [ -n "$kpimg" ] && [ -f "$target_img" ]; then
+    kpm_patched=0
+    if [ -n "$kpimg" ] && [ -f "$target_img" ]; then
         out_img="${target_img}.kpm"
-        if "$kptool" -p -s 123 -i "$target_img" -k "$kpimg" -o "$out_img" >/dev/null 2>&1; then
-            if [ -f "$out_img" ]; then
+        img_dir=$(dirname "$target_img")
+        for cand in "$BIN/patch_android" "$AKHOME/tools/patch_android" "$BIN/kptools-android" "$AKHOME/tools/kptools-android" "$BIN/kptools" "$AKHOME/tools/kptools"; do
+            [ -f "$cand" ] || continue
+            chmod 755 "$cand" 2>/dev/null
+            rm -f "$out_img" "$img_dir/oImage"
+            if "$cand" -p -s 123 -i "$target_img" -k "$kpimg" -o "$out_img" >/dev/null 2>&1 && [ -f "$out_img" ]; then
                 mv -f "$out_img" "$target_img"
-                ui_print "  -> KPM binary patch applied successfully to Image!"
+                ui_print "  -> KPM binary patch applied successfully to Image ($(basename "$cand"))!"
+                kpm_patched=1
+                break
             fi
-        elif (cd "$(dirname "$target_img")" && "$kptool") >/dev/null 2>&1; then
-            if [ -f "$(dirname "$target_img")/oImage" ]; then
-                mv -f "$(dirname "$target_img")/oImage" "$target_img"
-                ui_print "  -> KPM binary patch applied successfully to Image!"
+            cp -f "$kpimg" "$img_dir/kpimg" 2>/dev/null || true
+            if (cd "$img_dir" && "$cand") >/dev/null 2>&1 && [ -f "$img_dir/oImage" ]; then
+                mv -f "$img_dir/oImage" "$target_img"
+                rm -f "$img_dir/kpimg"
+                ui_print "  -> KPM binary patch applied successfully to Image ($(basename "$cand"))!"
+                kpm_patched=1
+                break
             fi
-        else
-            ui_print "  -> Warning: kptools failed to patch Image. Flashing non-KPM Image."
+            rm -f "$img_dir/kpimg" "$out_img" "$img_dir/oImage"
+        done
+        if [ "$kpm_patched" = "0" ]; then
+            ui_print "  -> Warning: all kptools candidates failed to patch Image. Flashing non-KPM Image."
         fi
     else
         ui_print "  -> Warning: KPM tools/kpimg not bundled. Flashing non-KPM Image."
